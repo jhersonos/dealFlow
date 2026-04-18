@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WebhookStatus {
+  RECEIVED
+  SKIPPED
+  PROCESSED
+  FAILED
+}
+
+enum DealTemperature {
+  FRIO
+  TIBIO
+  CALIENTE
+  CIERRE_INMINENTE
+}
+
+enum AutomationActionType {
+  UPDATE_DEAL_PROPERTIES
+  CREATE_TASK
+  GENERATE_DRAFT
+  PUBLISH_NOTE
+}
+
+enum AutomationStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  SKIPPED
+}
+
+model Installation {
+  id                String         @id @default(cuid())
+  hubspotPortalId   String         @unique
+  hubspotUserId     String?
+  accessToken       String
+  refreshToken      String
+  tokenExpiresAt    DateTime
+  scopes            Json
+  hubDomain         String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  portalSettings    PortalSettings?
+  webhookEvents     WebhookEvent[]
+  dealAnalyses      DealAnalysis[]
+  usageCounters     UsageCounter[]
+}
+
+model PortalSettings {
+  id                         String       @id @default(cuid())
+  installationId             String       @unique
+  aiProvider                 String       @default("mock")
+  aiModel                    String       @default("gpt-4o-mini")
+  autoCreateTaskThreshold    Int          @default(90)
+  cooldownMinutes            Int          @default(15)
+  maxEngagementsPerAnalysis  Int          @default(8)
+  allowAutomaticTaskCreation Boolean      @default(false)
+  createdAt                  DateTime     @default(now())
+  updatedAt                  DateTime     @updatedAt
+  installation               Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+}
+
+model WebhookEvent {
+  id               String         @id @default(cuid())
+  installationId   String
+  eventId          String?
+  subscriptionType String
+  objectId         String
+  payload          Json
+  status           WebhookStatus  @default(RECEIVED)
+  failureReason    String?
+  receivedAt       DateTime       @default(now())
+  processedAt      DateTime?
+  installation     Installation   @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@index([installationId, receivedAt])
+}
+
+model DealAnalysis {
+  id                 String          @id @default(cuid())
+  installationId     String
+  hubspotDealId      String
+  score              Int
+  confidence         Int?
+  temperature        DealTemperature
+  reason             String
+  recommendedAction  String
+  draftEmail         String?
+  rawLlmJson         Json
+  dealSnapshot       Json
+  engagementSnapshot Json
+  createdAt          DateTime        @default(now())
+  installation       Installation    @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  automationRuns     AutomationRun[]
+
+  @@index([installationId, hubspotDealId, createdAt])
+}
+
+model AutomationRun {
+  id              String               @id @default(cuid())
+  dealAnalysisId  String
+  actionType      AutomationActionType
+  status          AutomationStatus     @default(PENDING)
+  hubspotObjectId String?
+  responsePayload Json?
+  failureReason   String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  dealAnalysis    DealAnalysis         @relation(fields: [dealAnalysisId], references: [id], onDelete: Cascade)
+}
+
+model UsageCounter {
+  id                String       @id @default(cuid())
+  installationId    String
+  periodMonth       String
+  analysesCount     Int          @default(0)
+  draftsCount       Int          @default(0)
+  tasksCreatedCount Int          @default(0)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  installation      Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@unique([installationId, periodMonth])
+}
